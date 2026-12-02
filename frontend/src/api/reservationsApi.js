@@ -399,7 +399,6 @@ export const reservationsApi = {
           p_check_in: checkInDate,
           p_check_out: checkOutDate,
           p_exclude_reservation_id: excludeReservationId ? Number(excludeReservationId) : null,
-          p_hotel_id: hotelId,
         });
         if (rpcErr) {
           if (isMissingRpcError(rpcErr)) {

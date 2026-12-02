@@ -22,7 +22,6 @@ export const authApi = {
           const { data: rpcUser, error: rpcErr } = await supabase.rpc('verify_hotel_login', {
             p_email: cleanEmail,
             p_password: password,
-            p_hotel_id: hotelId,
           });
           if (rpcErr) {
             if (isMissingRpcError(rpcErr)) {

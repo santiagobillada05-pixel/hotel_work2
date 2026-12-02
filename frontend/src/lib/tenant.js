@@ -16,7 +16,7 @@ export const DEFAULT_HOTEL_PROFILE = {
 
 // Runtime flags so queries degrade cleanly if the SQL v2 migration hasn't been applied yet
 export const schemaCapabilities = {
-  hasHotelId: true,
+  hasHotelId: import.meta.env.VITE_MULTI_TENANT === 'true',
   hasRoomBlocks: true,
   hasCountingStatus: true,
   hasRpcs: true,
