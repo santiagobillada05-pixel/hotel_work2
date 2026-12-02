@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS public.room_blocks (
     start_date DATE NOT NULL,
     end_date DATE NOT NULL,
     block_type VARCHAR(30) NOT NULL DEFAULT 'maintenance'
-        CHECK (block_type IN ('maintenance', 'season', 'private_event', 'other')),
+        CHECK (block_type IN ('maintenance', 'cleaning', 'season', 'private_event', 'other')),
     reason TEXT,
     created_by BIGINT REFERENCES public.users(id) ON DELETE SET NULL,
     is_active BOOLEAN NOT NULL DEFAULT true,

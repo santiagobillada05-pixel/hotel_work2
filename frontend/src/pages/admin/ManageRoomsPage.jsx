@@ -747,6 +747,7 @@ export default function ManageRoomsPage() {
                     className="w-full bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-medium focus:ring-2 focus:ring-brand-500 focus:outline-none"
                   >
                     <option value="maintenance">Mantenimiento / Reparación</option>
+                    <option value="cleaning">Limpieza Profunda / Aseo</option>
                     <option value="season">Cierre de Temporada</option>
                     <option value="private_event">Evento Privado</option>
                     <option value="other">Otro Bloqueo Operativo</option>

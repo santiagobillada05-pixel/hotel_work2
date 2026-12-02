@@ -74,6 +74,11 @@ export const BLOCK_TYPE_META = {
     label: 'Mantenimiento',
     badgeClass: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800',
   },
+  cleaning: {
+    value: 'cleaning',
+    label: 'Limpieza Profunda',
+    badgeClass: 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950/40 dark:text-cyan-300 dark:border-cyan-800',
+  },
   season: {
     value: 'season',
     label: 'Cierre de Temporada',
