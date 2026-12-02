@@ -132,6 +132,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.prevent_reservation_overlap()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public, extensions
 AS $$
 DECLARE
     v_room RECORD;
@@ -245,6 +246,7 @@ CREATE OR REPLACE FUNCTION public.check_room_availability_v2(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, extensions
 AS $$
 DECLARE
     v_room RECORD;
@@ -316,6 +318,7 @@ CREATE OR REPLACE FUNCTION public.verify_hotel_login(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, extensions
 AS $$
 DECLARE
     v_user RECORD;
