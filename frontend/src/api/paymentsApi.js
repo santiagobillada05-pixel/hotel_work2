@@ -1,8 +1,13 @@
 import { supabase } from '../lib/supabaseClient';
 import api from './client';
+import {
+  getActiveHotelId,
+  isMissingColumnError,
+  requireClientRole,
+  schemaCapabilities,
+} from '../lib/tenant';
 
 export const paymentsApi = {
-  // Registrar pago en recepción (efectivo, transferencia, tarjeta de crédito o débito)
   registerOrConfirmPayment: async ({
     reservationId,
     paymentId,
@@ -12,8 +17,16 @@ export const paymentsApi = {
     notes = '',
     userId = null,
   }) => {
+    requireClientRole(['staff', 'admin'], 'registrar o confirmar cobros en recepción');
+    const hotelId = getActiveHotelId();
+
+    if (Number(amount) <= 0 || Number.isNaN(Number(amount))) {
+      throw new Error('El monto del pago debe ser mayor a $0 COP.');
+    }
+
     try {
       const payload = {
+        ...(schemaCapabilities.hasHotelId ? { hotel_id: hotelId } : {}),
         reservation_id: reservationId,
         amount: Number(amount) || 0,
         payment_method: payment_method,
@@ -27,9 +40,10 @@ export const paymentsApi = {
       let paymentResult = null;
 
       if (paymentId) {
+        const { hotel_id, ...updatePayload } = payload;
         const { data, error } = await supabase
           .from('payments')
-          .update(payload)
+          .update(updatePayload)
           .eq('id', paymentId)
           .select()
           .single();
@@ -39,7 +53,6 @@ export const paymentsApi = {
       }
 
       if (!paymentResult) {
-        // Verificar si ya existía algún pago para esta reserva
         const { data: existing } = await supabase
           .from('payments')
           .select('id')
@@ -47,26 +60,35 @@ export const paymentsApi = {
           .limit(1);
 
         if (existing && existing.length > 0) {
+          const { hotel_id, ...updatePayload } = payload;
           const { data, error } = await supabase
             .from('payments')
-            .update(payload)
+            .update(updatePayload)
             .eq('id', existing[0].id)
             .select()
             .single();
           if (error) throw error;
           paymentResult = data;
         } else {
-          const { data, error } = await supabase
+          let { data, error } = await supabase
             .from('payments')
             .insert(payload)
             .select()
             .single();
+          if (error && isMissingColumnError(error, 'hotel_id')) {
+            schemaCapabilities.hasHotelId = false;
+            const { hotel_id, ...fallbackPayload } = payload;
+            ({ data, error } = await supabase
+              .from('payments')
+              .insert(fallbackPayload)
+              .select()
+              .single());
+          }
           if (error) throw error;
           paymentResult = data;
         }
       }
 
-      // Notificar al huésped
       try {
         let targetUserId = userId;
         if (!targetUserId && reservationId) {
@@ -87,13 +109,20 @@ export const paymentsApi = {
           };
           const methodText = methodLabels[payment_method] || payment_method;
 
-          await supabase.from('notifications').insert({
+          const notifPayload = {
+            ...(schemaCapabilities.hasHotelId ? { hotel_id: hotelId } : {}),
             user_id: targetUserId,
             title: 'Pago Confirmado en Recepción',
             message: `Tu pago de $${Number(amount).toLocaleString('es-CO')} COP por la reserva #${reservationId} fue registrado exitosamente mediante ${methodText}. ¡Tu Check-out está habilitado!`,
             type: 'payment',
             is_read: false,
-          });
+          };
+          const { error: nErr } = await supabase.from('notifications').insert(notifPayload);
+          if (nErr && isMissingColumnError(nErr, 'hotel_id')) {
+            schemaCapabilities.hasHotelId = false;
+            const { hotel_id, ...rest } = notifPayload;
+            await supabase.from('notifications').insert(rest);
+          }
         }
       } catch (notifErr) {
         console.warn('Non-fatal notification insert error:', notifErr);
@@ -101,6 +130,7 @@ export const paymentsApi = {
 
       return { success: true, data: paymentResult };
     } catch (err) {
+      if (err.message?.includes('permisos') || err.message?.includes('monto')) throw err;
       console.warn('registerOrConfirmPayment fallback to API:', err);
       if (paymentId) {
         return api.patch(`/payments/${paymentId}/confirm`, {
@@ -115,6 +145,7 @@ export const paymentsApi = {
   },
 
   confirmPayment: async (paymentId, data = {}) => {
+    requireClientRole(['staff', 'admin'], 'confirmar pagos');
     try {
       const payload = {
         status: 'completed',
@@ -136,6 +167,7 @@ export const paymentsApi = {
       if (error) throw error;
       return { success: true, data: res };
     } catch (err) {
+      if (err.message?.includes('permisos')) throw err;
       return api.patch(`/payments/${paymentId}/confirm`, data);
     }
   },
@@ -148,7 +180,7 @@ export const paymentsApi = {
         .eq('reservation_id', reservationId);
       if (error) throw error;
       return { success: true, data: data || [] };
-    } catch (err) {
+    } catch {
       return api.get(`/payments/reservation/${reservationId}`);
     }
   },

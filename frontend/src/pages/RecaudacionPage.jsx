@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { reportsApi } from '../api/reportsApi';
+import { RecaudacionSkeleton } from '../components/common/Skeletons';
 import { DollarSign, RefreshCw, Calendar } from 'lucide-react';
 
 export default function RecaudacionPage() {
@@ -76,6 +77,10 @@ export default function RecaudacionPage() {
         </div>
       )}
 
+      {loading && !data ? (
+        <RecaudacionSkeleton />
+      ) : (
+      <>
       {/* Cards de Totales */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
         {/* Card Semana */}
@@ -231,6 +236,8 @@ export default function RecaudacionPage() {
           </table>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

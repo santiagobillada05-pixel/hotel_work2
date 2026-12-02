@@ -49,20 +49,33 @@ def check_room_availability(
     exclude_reservation_id: Optional[int] = None,
 ) -> bool:
     """
-    Checks if a room is available for reservation.
-    Una habitación solo no está disponible si actualmente se encuentra ocupada
-    (el huésped confirmó entrada con check-in y aún no ha confirmado salida).
+    Checks if a room is available for reservation on the requested date range.
+    Prevents overlapping active reservations (pending, confirmed, checked_in)
+    and respects maintenance status.
     """
+    if check_out <= check_in:
+        return False
+
     room = db.query(Room).filter(Room.id == room_id, Room.is_active == True).first()
     if not room:
         raise NotFoundException(f"Habitación con ID {room_id} no encontrada o inactiva")
 
-    if room.status == RoomStatus.occupied:
+    if room.status == RoomStatus.maintenance:
+        return False
+
+    today = date.today()
+    if check_in <= today and room.status in (RoomStatus.occupied, RoomStatus.cleaning):
         return False
 
     query = db.query(Reservation).filter(
         Reservation.room_id == room_id,
-        Reservation.status == ReservationStatus.checked_in,
+        Reservation.status.in_([
+            ReservationStatus.pending,
+            ReservationStatus.confirmed,
+            ReservationStatus.checked_in,
+        ]),
+        Reservation.check_in_date < check_out,
+        Reservation.check_out_date > check_in,
     )
 
     if exclude_reservation_id:

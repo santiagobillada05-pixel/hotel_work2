@@ -120,32 +120,43 @@ export default function LoginPage() {
         </form>
 
         {/* Cuentas de Demostración */}
-        <div className="mt-6 pt-6 border-t border-slate-200 dark:border-slate-700">
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-3 text-center flex items-center justify-center gap-1.5">
-            <KeyRound className="w-3.5 h-3.5 text-brand-600" /> Cuentas de Demostración (1 Clic)
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              type="button"
-              onClick={() => handleQuickLogin('admin@hotelwork.com', 'Admin1234!')}
-              className="text-xs font-semibold py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-100 hover:border-slate-300 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
-            >
-              Administrador
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickLogin('staff@hotelwork.com', 'Staff1234!')}
-              className="text-xs font-semibold py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-100 hover:border-slate-300 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
-            >
-              Recepción
-            </button>
-            <button
-              type="button"
-              onClick={() => handleQuickLogin('guest@hotelwork.com', 'Guest1234!')}
-              className="text-xs font-semibold py-2 px-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/50 hover:bg-slate-100 hover:border-slate-300 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
-            >
-              Huésped Demo
-            </button>
+        <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-700">
+          <div className="rounded-2xl border border-dashed border-amber-300 dark:border-amber-700/70 bg-amber-50/60 dark:bg-amber-950/20 p-3.5">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <span className="text-[11px] font-extrabold text-amber-900 dark:text-amber-200 uppercase tracking-wider flex items-center gap-1.5">
+                <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                Accesos Rápidos
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-amber-200/80 dark:bg-amber-900/60 text-amber-900 dark:text-amber-200 text-[10px] font-black uppercase tracking-wider">
+                Modo Demostración
+              </span>
+            </div>
+            <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90 mb-3 leading-snug">
+              Entorno de pruebas (1 clic): estas cuentas son solo para demostración y no corresponden a perfiles reales de producción.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('admin@hotelwork.com', 'Admin1234!')}
+                className="text-xs font-semibold py-2 px-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-800 hover:bg-amber-100/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
+              >
+                Demo Admin
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('staff@hotelwork.com', 'Staff1234!')}
+                className="text-xs font-semibold py-2 px-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-800 hover:bg-amber-100/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
+              >
+                Demo Recepción
+              </button>
+              <button
+                type="button"
+                onClick={() => handleQuickLogin('guest@hotelwork.com', 'Guest1234!')}
+                className="text-xs font-semibold py-2 px-2 rounded-xl border border-amber-200 dark:border-amber-800/60 bg-white dark:bg-slate-800 hover:bg-amber-100/70 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-all text-center shadow-sm"
+              >
+                Demo Huésped
+              </button>
+            </div>
           </div>
         </div>
 

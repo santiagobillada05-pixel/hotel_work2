@@ -49,3 +49,39 @@ html.dark *,
 .dark .dark\:text-white {
   color: #bae6fd !important;
 }
+
+/* Impresión limpia para comprobantes y facturas */
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  nav,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  /* Neutralizar overrides de dark mode al imprimir */
+  html.dark *,
+  .dark * {
+    color: #0f172a !important;
+    background-color: transparent !important;
+    border-color: #cbd5e1 !important;
+    font-weight: inherit !important;
+  }
+
+  .receipt-print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+  }
+}

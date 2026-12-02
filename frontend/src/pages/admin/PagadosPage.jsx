@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { checkoutsApi } from '../../api/checkoutsApi';
 import { useAuthStore } from '../../store/authStore';
+import { TableSkeleton } from '../../components/common/Skeletons';
+import { toast, confirmAction } from '../../store/uiStore';
+import ReservationReceiptModal from '../../components/reservations/ReservationReceiptModal';
 import { 
   FileText, 
   Trash2, 
@@ -9,7 +12,8 @@ import {
   AlertCircle, 
   RefreshCw,
   ShieldAlert,
-  Filter
+  Filter,
+  Receipt
 } from 'lucide-react';
 
 export default function PagadosPage() {
@@ -18,6 +22,7 @@ export default function PagadosPage() {
   const [error, setError] = useState(null);
   const [actionLoading, setActionLoading] = useState(null);
   const [statusFilter, setStatusFilter] = useState('pending');
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
   const { user } = useAuthStore();
   const isAdmin = user?.role === 'admin';
 
@@ -47,8 +52,9 @@ export default function PagadosPage() {
     try {
       await checkoutsApi.updateStatus(id, status);
       await fetchCheckouts(statusFilter);
+      toast.success('Registro actualizado en el conteo de caja.');
     } catch (err) {
-      alert(err.message || 'Error al actualizar registro');
+      toast.error(err.message || 'Error al actualizar registro');
     } finally {
       setActionLoading(null);
     }
@@ -56,21 +62,26 @@ export default function PagadosPage() {
 
   const handleDelete = async (id) => {
     if (!isAdmin) {
-      alert('Solo el administrador puede eliminar registros de conteo.');
+      toast.warning('Solo el administrador puede eliminar registros de conteo.');
       return;
     }
 
-    const confirm = window.confirm(
-      '¿Estás seguro de eliminar este registro del conteo? Esta acción lo removerá del arqueo de caja.'
-    );
-    if (!confirm) return;
+    const ok = await confirmAction({
+      title: 'Eliminar registro del conteo',
+      message: '¿Estás seguro de eliminar este registro del conteo? Esta acción lo removerá del arqueo de caja.',
+      confirmText: 'Sí, eliminar',
+      cancelText: 'Cancelar',
+      variant: 'danger',
+    });
+    if (!ok) return;
 
     setActionLoading(id);
     try {
       await checkoutsApi.deleteCheckout(id);
       await fetchCheckouts(statusFilter);
+      toast.success('Registro removido del conteo de caja.');
     } catch (err) {
-      alert(err.message || 'Error al eliminar el registro');
+      toast.error(err.message || 'Error al eliminar el registro');
     } finally {
       setActionLoading(null);
     }
@@ -168,10 +179,7 @@ export default function PagadosPage() {
         )}
 
         {loading ? (
-          <div className="text-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-brand-600 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Cargando registros de conteo...</p>
-          </div>
+          <TableSkeleton rows={5} columns={isAdmin ? 7 : 6} />
         ) : (
           <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
@@ -231,7 +239,19 @@ export default function PagadosPage() {
                         </td>
 
                         <td className="py-4 px-6">
-                          {getStatusBadge(record.counting_status)}
+                          <div className="flex items-center gap-2">
+                            {getStatusBadge(record.counting_status)}
+                            {record.reservation && (
+                              <button
+                                onClick={() => setSelectedReceipt(record.reservation)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 bg-brand-50 hover:bg-brand-100 text-brand-700 rounded-lg text-[11px] font-bold transition-colors"
+                                title="Ver comprobante"
+                              >
+                                <Receipt className="w-3 h-3" />
+                                Recibo
+                              </button>
+                            )}
+                          </div>
                         </td>
 
                         {isAdmin && (
@@ -268,6 +288,13 @@ export default function PagadosPage() {
               </table>
             </div>
           </div>
+        )}
+
+        {selectedReceipt && (
+          <ReservationReceiptModal
+            reservation={selectedReceipt}
+            onClose={() => setSelectedReceipt(null)}
+          />
         )}
       </div>
     </div>

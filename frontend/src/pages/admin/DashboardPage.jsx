@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { reportsApi } from '../../api/reportsApi';
+import { DashboardSkeleton } from '../../components/common/Skeletons';
+import { toast } from '../../store/uiStore';
 import { 
   BarChart3, 
   BedDouble, 
@@ -50,34 +52,36 @@ export default function DashboardPage() {
   }, []);
 
   if (loading) {
-    return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-slate-50 dark:bg-slate-900/50">
-        <div className="text-center">
-          <Loader2 className="w-10 h-10 animate-spin text-brand-600 mx-auto mb-3" />
-          <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Cargando reporte administrativo...</p>
-        </div>
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   const handleDownloadCSV = async (type) => {
     try {
-      const token = localStorage.getItem('access_token');
-      const url = `/api/v1/reports/export/${type}.csv`;
-      const response = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!response.ok) throw new Error('Error al descargar reporte');
-      const blob = await response.blob();
+      let blob;
+      try {
+        const token = localStorage.getItem('access_token');
+        const url = `/api/v1/reports/export/${type}.csv`;
+        const response = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!response.ok) throw new Error('API export unavailable');
+        blob = await response.blob();
+      } catch {
+        const csvContent = await reportsApi.exportCsvFromSupabase(type);
+        blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+      }
+
       const downloadUrl = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadUrl;
-      a.download = `hotelwork_${type}_${new Date().toISOString().slice(0,10)}.csv`;
+      a.download = `hotelwork_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.URL.revokeObjectURL(downloadUrl);
+      toast.success(`Reporte ${type === 'revenue' ? 'de pagos' : 'de reservas'} descargado en CSV.`);
     } catch (err) {
-      alert(err.message || 'Error al descargar archivo');
+      toast.error(err.message || 'Error al descargar archivo');
     }
   };
 

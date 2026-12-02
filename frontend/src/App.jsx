@@ -2,6 +2,8 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import Navbar from './components/layout/Navbar';
 import ProtectedRoute from './components/layout/ProtectedRoute';
+import ToastContainer from './components/common/ToastContainer';
+import ConfirmModal from './components/common/ConfirmModal';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
 import RoomsPage from './pages/RoomsPage';
@@ -21,6 +23,8 @@ export default function App() {
     <Router>
       <div className="min-h-screen flex flex-col font-sans transition-colors duration-200">
         <Navbar />
+        <ToastContainer />
+        <ConfirmModal />
         <main className="flex-1">
           <Routes>
             {/* Public Routes */}

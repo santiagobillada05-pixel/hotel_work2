@@ -6,6 +6,7 @@ import { getLocalDateString, getFutureLocalDateString } from '../api/reservation
 import RoomCard from '../components/rooms/RoomCard';
 import ReservationModal from '../components/reservations/ReservationModal';
 import WelcomeModal from '../components/WelcomeModal';
+import { RoomGridSkeleton } from '../components/common/Skeletons';
 import { 
   Search, 
   Calendar, 
@@ -217,9 +218,12 @@ export default function RoomsPage() {
 
         {/* Results Grid */}
         {loading ? (
-          <div className="text-center py-20">
-            <Loader2 className="w-10 h-10 animate-spin text-brand-600 mx-auto mb-3" />
-            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Consultando habitaciones disponibles...</p>
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 dark:text-slate-400">
+              <Loader2 className="w-4 h-4 animate-spin text-brand-600" />
+              <span>Consultando habitaciones disponibles...</span>
+            </div>
+            <RoomGridSkeleton count={6} />
           </div>
         ) : rooms.length === 0 ? (
           <div className="text-center py-16 bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-8">

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../../store/authStore';
+import { isDemoAccount } from '../../lib/tenant';
 import NotificationBell from '../notifications/NotificationBell';
 import AppearanceMenu from './AppearanceMenu';
 import { 
@@ -108,7 +109,7 @@ export default function Navbar() {
   ];
 
   return (
-    <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 shadow-sm transition-colors duration-200">
+    <nav className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-40 shadow-sm transition-colors duration-200 print:hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16 items-center">
           {/* Logo */}
@@ -259,7 +260,14 @@ export default function Navbar() {
                     <p className="text-xs font-semibold text-slate-800 dark:text-slate-100 leading-tight">
                       {user?.first_name} {user?.last_name}
                     </p>
-                    <div className="mt-0.5">{getRoleBadge(user?.role)}</div>
+                    <div className="mt-0.5 flex items-center gap-1">
+                      {getRoleBadge(user?.role)}
+                      {isDemoAccount(user) && (
+                        <span className="bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full uppercase">
+                          Demo
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

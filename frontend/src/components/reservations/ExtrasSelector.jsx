@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { extrasApi } from '../../api/extrasApi';
+import { toast } from '../../store/uiStore';
 import {
   Wifi,
   UtensilsCrossed,
@@ -98,7 +99,7 @@ export default function ExtrasSelector({ reservationId, roomTotal, onTotalChange
         const extrasTotal = selectedItems.reduce((sum, e) => sum + (e.price || 0), 0);
         if (onTotalChange) onTotalChange(extrasTotal);
       } catch (err) {
-        alert(err.message || 'Error al quitar el servicio');
+        toast.error(err.message || 'Error al quitar el servicio');
       } finally {
         setRemovingId(null);
       }
@@ -118,7 +119,7 @@ export default function ExtrasSelector({ reservationId, roomTotal, onTotalChange
         const extrasTotal = selectedItems.reduce((sum, e) => sum + (e.price || 0), 0);
         if (onTotalChange) onTotalChange(extrasTotal);
       } catch (err) {
-        alert(err.message || 'Error al agregar el servicio');
+        toast.error(err.message || 'Error al agregar el servicio');
       } finally {
         setAddingId(null);
       }

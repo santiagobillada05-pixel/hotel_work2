@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { usersApi } from '../../api/usersApi';
 import { useAuthStore } from '../../store/authStore';
+import { TableSkeleton } from '../../components/common/Skeletons';
+import { toast, confirmAction } from '../../store/uiStore';
 import {
   Users,
   Search,
@@ -61,16 +63,24 @@ export default function ManageUsersPage() {
 
   const handleToggleActive = async (userId, currentlyActive) => {
     if (userId === currentUser?.id) {
-      alert('No puedes desactivar tu propia cuenta de administrador');
+      toast.warning('No puedes desactivar tu propia cuenta de administrador');
       return;
     }
     const action = currentlyActive ? 'desactivar' : 'activar';
-    if (!window.confirm(`¿Deseas ${action} este usuario?`)) return;
+    const ok = await confirmAction({
+      title: `${currentlyActive ? 'Desactivar' : 'Activar'} usuario`,
+      message: `¿Deseas ${action} esta cuenta de usuario?`,
+      confirmText: `Sí, ${action}`,
+      cancelText: 'Cancelar',
+      variant: currentlyActive ? 'danger' : 'success',
+    });
+    if (!ok) return;
     try {
       await usersApi.updateUser(userId, { is_active: !currentlyActive });
       await fetchUsers();
+      toast.success(`Usuario ${currentlyActive ? 'desactivado' : 'activado'} correctamente.`);
     } catch (err) {
-      alert(err.message || `Error al ${action} usuario`);
+      toast.error(err.message || `Error al ${action} usuario`);
     }
   };
 
@@ -91,8 +101,9 @@ export default function ManageUsersPage() {
       await usersApi.updateUser(editingUser.id, editForm);
       setEditingUser(null);
       await fetchUsers();
+      toast.success('Datos de usuario actualizados.');
     } catch (err) {
-      alert(err.message || 'Error al actualizar usuario');
+      toast.error(err.message || 'Error al actualizar usuario');
     } finally {
       setEditLoading(false);
     }
@@ -165,10 +176,7 @@ export default function ManageUsersPage() {
         )}
 
         {loading ? (
-          <div className="text-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-brand-600 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Cargando usuarios...</p>
-          </div>
+          <TableSkeleton rows={6} columns={6} />
         ) : (
           <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-sm">
             <div className="overflow-x-auto">

@@ -5,6 +5,9 @@ import { reservationsApi, getLocalDateString, getFutureLocalDateString } from ".
 import { useAuthStore } from "../store/authStore";
 import RoomCarousel from "../components/rooms/RoomCarousel";
 import BookingExtrasPicker from "../components/reservations/BookingExtrasPicker";
+import ReservationReceiptModal from "../components/reservations/ReservationReceiptModal";
+import { RoomDetailSkeleton } from "../components/common/Skeletons";
+import { getRoomStatusMeta } from "../lib/roomStatus";
 import { 
   ArrowLeft, 
   Users, 
@@ -19,7 +22,8 @@ import {
   Loader2, 
   AlertCircle,
   Info,
-  CreditCard
+  CreditCard,
+  CalendarX
 } from "lucide-react";
 
 export default function RoomDetailPage() {
@@ -42,14 +46,20 @@ export default function RoomDetailPage() {
   const [specialRequests, setSpecialRequests] = useState("");
   const [selectedExtras, setSelectedExtras] = useState([]);
   const [bookingLoading, setBookingLoading] = useState(false);
-  const [bookingSuccess, setBookingSuccess] = useState(false);
+  const [bookingSuccess, setBookingSuccess] = useState(null);
+  const [showReceipt, setShowReceipt] = useState(false);
+  const [unavailableRanges, setUnavailableRanges] = useState({ reservations: [], blocks: [] });
 
   useEffect(() => {
     const fetchRoom = async () => {
       setLoading(true);
       try {
-        const res = await roomsApi.getRoomById(id);
+        const [res, ranges] = await Promise.all([
+          roomsApi.getRoomById(id),
+          reservationsApi.getRoomUnavailableRanges(id),
+        ]);
         setRoom(res.data);
+        setUnavailableRanges(ranges || { reservations: [], blocks: [] });
       } catch (err) {
         setError(err.message || "Error al cargar habitacion");
       } finally {
@@ -58,6 +68,32 @@ export default function RoomDetailPage() {
     };
     fetchRoom();
   }, [id]);
+
+  const liveConflict = useMemo(() => {
+    if (!room || !checkIn || !checkOut || checkOut <= checkIn) return null;
+    if (room.status === "maintenance") {
+      return "Esta habitación se encuentra en Mantenimiento y no admite reservas.";
+    }
+    if (checkIn <= today && room.status === "occupied") {
+      return "La habitación está ocupada hoy. Elige una fecha de entrada posterior.";
+    }
+    if (checkIn <= today && room.status === "cleaning") {
+      return "La habitación está en limpieza hoy. Elige una fecha de entrada posterior.";
+    }
+    const resConflict = (unavailableRanges.reservations || []).find(
+      (r) => r.check_in_date < checkOut && r.check_out_date > checkIn
+    );
+    if (resConflict) {
+      return `Las fechas elegidas se cruzan con otra reserva activa (${resConflict.check_in_date} al ${resConflict.check_out_date}).`;
+    }
+    const blockConflict = (unavailableRanges.blocks || []).find(
+      (b) => b.start_date < checkOut && b.end_date > checkIn
+    );
+    if (blockConflict) {
+      return `Habitación bloqueada del ${blockConflict.start_date} al ${blockConflict.end_date}${blockConflict.reason ? ` (${blockConflict.reason})` : ""}.`;
+    }
+    return null;
+  }, [room, checkIn, checkOut, today, unavailableRanges]);
 
   const extrasTotal = useMemo(() => {
     return selectedExtras.reduce(
@@ -104,10 +140,15 @@ export default function RoomDetailPage() {
       return;
     }
 
+    if (liveConflict) {
+      setError(liveConflict);
+      return;
+    }
+
     setBookingLoading(true);
     setError(null);
     try {
-      await reservationsApi.createReservation({
+      const response = await reservationsApi.createReservation({
         room_id: Number(room.id),
         check_in_date: checkIn,
         check_out_date: checkOut,
@@ -116,7 +157,7 @@ export default function RoomDetailPage() {
         special_requests: specialRequests || null,
         selected_extras: selectedExtras,
       });
-      setBookingSuccess(true);
+      setBookingSuccess(response.data || response);
     } catch (err) {
       if (err.statusCode === 401) {
         navigate('/login', { state: { from: `/rooms/${id}` } });
@@ -129,11 +170,7 @@ export default function RoomDetailPage() {
   };
 
   if (loading) {
-    return (
-      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center bg-slate-50 dark:bg-slate-900/50">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-600" />
-      </div>
-    );
+    return <RoomDetailSkeleton />;
   }
 
   if (!room) {
@@ -292,12 +329,8 @@ export default function RoomDetailPage() {
                   </span>
                   <span className="text-xs text-slate-500 dark:text-slate-400 font-bold"> COP / noche</span>
                 </div>
-                <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${
-                  room.is_room_bookable
-                    ? "text-emerald-600 bg-emerald-50"
-                    : "text-blue-600 bg-blue-50"
-                }`}>
-                  {room.guest_status_label || (room.is_room_bookable ? "Disponible" : "Ocupada")}
+                <span className={`text-xs font-bold px-2.5 py-1 rounded-full border ${getRoomStatusMeta(room.status).badgeClass}`}>
+                  {getRoomStatusMeta(room.status).label}
                 </span>
               </div>
 
@@ -333,12 +366,24 @@ export default function RoomDetailPage() {
                     </p>
                   </div>
 
-                  <button
-                    onClick={() => navigate("/my-reservations")}
-                    className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs shadow transition-all"
-                  >
-                    Ver Mis Reservas
-                  </button>
+                  <div className="flex flex-col gap-2">
+                    {typeof bookingSuccess === 'object' && bookingSuccess?.id && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReceipt(true)}
+                        className="w-full py-2.5 bg-slate-900 dark:bg-slate-700 hover:bg-slate-800 text-white font-bold rounded-xl text-xs shadow transition-all flex items-center justify-center gap-1.5"
+                      >
+                        <Receipt className="w-3.5 h-3.5" />
+                        Ver Comprobante / Recibo
+                      </button>
+                    )}
+                    <button
+                      onClick={() => navigate("/my-reservations")}
+                      className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-xl text-xs shadow transition-all"
+                    >
+                      Ver Mis Reservas
+                    </button>
+                  </div>
                 </div>
               ) : isStaffOrAdmin ? (
                 <div className="text-center py-8 px-4 bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-700 rounded-2xl space-y-3">
@@ -353,27 +398,48 @@ export default function RoomDetailPage() {
                   </p>
                   <div className="pt-2">
                     <button
-                      onClick={() => navigate(user?.role === 'admin' ? '/admin/dashboard' : '/staff/check-in-out')}
+                      onClick={() => navigate(user?.role === 'admin' ? '/admin/dashboard' : '/check-in-out')}
                       className="w-full py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-semibold rounded-xl text-xs shadow transition-all"
                     >
                       Ir al Panel de {user?.role === 'admin' ? 'Administrador' : 'Recepción'}
                     </button>
                   </div>
                 </div>
-              ) : !room.is_room_bookable ? (
-                <div className="text-center py-8 px-4 bg-blue-50 border border-blue-100 rounded-2xl">
-                  <AlertCircle className="w-10 h-10 text-blue-500 mx-auto mb-3 opacity-80" />
-                  <h4 className="text-sm font-bold text-blue-900 mb-2">Habitación Ocupada</h4>
-                  <p className="text-xs text-blue-700 font-medium">
-                    Esta habitación se encuentra ocupada actualmente por un huésped y no puede ser reservada en este momento.
+              ) : room.status === 'maintenance' ? (
+                <div className="text-center py-8 px-4 bg-rose-50 border border-rose-200 rounded-2xl">
+                  <AlertCircle className="w-10 h-10 text-rose-500 mx-auto mb-3 opacity-80" />
+                  <h4 className="text-sm font-bold text-rose-900 mb-2">Habitación en Mantenimiento</h4>
+                  <p className="text-xs text-rose-700 font-medium">
+                    Esta habitación se encuentra fuera de servicio temporalmente por mantenimiento.
                   </p>
                 </div>
               ) : (
                 <form onSubmit={handleBooking} className="space-y-4">
-                  {error && (
-                    <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-center gap-2">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{error}</span>
+                  {(error || liveConflict) && (
+                    <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-xl text-rose-700 dark:text-rose-300 text-xs flex items-start gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{error || liveConflict}</span>
+                    </div>
+                  )}
+
+                  {((unavailableRanges.reservations?.length || 0) > 0 || (unavailableRanges.blocks?.length || 0) > 0) && (
+                    <div className="p-2.5 bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 rounded-xl text-[11px] space-y-1">
+                      <p className="font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <CalendarX className="w-3.5 h-3.5 text-amber-600" />
+                        Fechas no disponibles:
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {unavailableRanges.reservations.slice(0, 3).map((r) => (
+                          <span key={`r-${r.id}`} className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                            {r.check_in_date} → {r.check_out_date}
+                          </span>
+                        ))}
+                        {unavailableRanges.blocks.slice(0, 3).map((b) => (
+                          <span key={`b-${b.id}`} className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-800 border border-rose-200 font-semibold">
+                            {b.start_date} → {b.end_date} (Bloqueo)
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   )}
 
@@ -521,14 +587,16 @@ export default function RoomDetailPage() {
 
                   <button
                     type="submit"
-                    disabled={bookingLoading || !calculations}
-                    className="w-full py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 text-white font-extrabold rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2"
+                    disabled={bookingLoading || !calculations || Boolean(liveConflict)}
+                    className="w-full py-3 bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold rounded-xl text-sm shadow-md transition-all flex items-center justify-center gap-2"
                   >
                     {bookingLoading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
                         Procesando...
                       </>
+                    ) : liveConflict ? (
+                      "Fechas no disponibles"
                     ) : (
                       "Confirmar Reserva"
                     )}
@@ -539,6 +607,12 @@ export default function RoomDetailPage() {
           </div>
         </div>
       </div>
+      {showReceipt && bookingSuccess && (
+        <ReservationReceiptModal
+          reservation={bookingSuccess}
+          onClose={() => setShowReceipt(false)}
+        />
+      )}
     </div>
   );
 }

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import ReservationReceiptModal from '../components/reservations/ReservationReceiptModal';
 import ExtrasSelector from '../components/reservations/ExtrasSelector';
+import { ReservationListSkeleton } from '../components/common/Skeletons';
+import { toast, confirmAction } from '../store/uiStore';
 
 export default function MyReservationsPage() {
   const [reservations, setReservations] = useState([]);
@@ -50,26 +52,44 @@ export default function MyReservationsPage() {
   }, []);
 
   const handleCancel = async (id) => {
-    if (!window.confirm('¿Estás seguro de que deseas cancelar esta reserva?')) return;
+    const ok = await confirmAction({
+      title: 'Cancelar reserva',
+      message: '¿Estás seguro de que deseas cancelar esta reserva? Esta acción liberará las fechas para otros huéspedes.',
+      confirmText: 'Sí, cancelar reserva',
+      cancelText: 'Volver',
+      variant: 'danger',
+    });
+    if (!ok) return;
+
     setActionLoading(id);
     try {
       await reservationsApi.cancelReservation(id);
       await fetchMyReservations();
+      toast.success(`Reserva #${id} cancelada correctamente.`);
     } catch (err) {
-      alert(err.message || 'Error al cancelar la reserva');
+      toast.error(err.message || 'Error al cancelar la reserva');
     } finally {
       setActionLoading(null);
     }
   };
 
   const handleConfirm = async (id) => {
-    if (!window.confirm('¿Confirmar esta reserva? Recuerda que el pago se realiza únicamente en el hotel al momento de tu llegada (transferencia bancaria, tarjeta o efectivo).')) return;
+    const ok = await confirmAction({
+      title: 'Confirmar asistencia',
+      message: '¿Confirmar esta reserva? Recuerda que el pago se realiza únicamente en el hotel al momento de tu llegada (transferencia bancaria, tarjeta o efectivo).',
+      confirmText: 'Confirmar Reserva',
+      cancelText: 'Cancelar',
+      variant: 'success',
+    });
+    if (!ok) return;
+
     setConfirmingId(id);
     try {
       await reservationsApi.confirmReservation(id);
       await fetchMyReservations();
+      toast.success(`¡Reserva #${id} confirmada exitosamente!`);
     } catch (err) {
-      alert(err.message || 'Error al confirmar la reserva');
+      toast.error(err.message || 'Error al confirmar la reserva');
     } finally {
       setConfirmingId(null);
     }
@@ -83,9 +103,13 @@ export default function MyReservationsPage() {
   const handleSaveArrivalTime = async (e) => {
     e.preventDefault();
     if (!editingArrivalReservation) return;
-    const confirmChoice = window.confirm(
-      `¿Desea registrar ${arrivalTimeInput} como su hora definitiva de llegada?\n\nRecuerde: Este registro es único y no podrá ser modificado. Su plazo límite de confirmación vencerá exactamente 24 horas antes de dicha hora.`
-    );
+    const confirmChoice = await confirmAction({
+      title: 'Registrar hora definitiva de llegada',
+      message: `¿Desea registrar ${arrivalTimeInput} como su hora definitiva de llegada?\n\nRecuerde: Este registro es único y no podrá ser modificado. Su plazo límite de confirmación vencerá exactamente 24 horas antes de dicha hora.`,
+      confirmText: 'Guardar hora definitiva',
+      cancelText: 'Revisar',
+      variant: 'primary',
+    });
     if (!confirmChoice) return;
 
     setUpdatingArrival(true);
@@ -93,9 +117,9 @@ export default function MyReservationsPage() {
       await reservationsApi.updateArrivalTime(editingArrivalReservation.id, arrivalTimeInput);
       setEditingArrivalReservation(null);
       await fetchMyReservations();
-      alert('Hora de llegada registrada exitosamente de forma definitiva.');
+      toast.success('Hora de llegada registrada exitosamente de forma definitiva.');
     } catch (err) {
-      alert(err.message || 'Error al registrar hora de llegada');
+      toast.error(err.message || 'Error al registrar hora de llegada');
     } finally {
       setUpdatingArrival(false);
     }
@@ -240,10 +264,7 @@ export default function MyReservationsPage() {
         )}
 
         {loading ? (
-          <div className="text-center py-20">
-            <Loader2 className="w-8 h-8 animate-spin text-brand-600 mx-auto mb-2" />
-            <p className="text-sm font-semibold text-slate-500 dark:text-slate-400">Cargando tu historial...</p>
-          </div>
+          <ReservationListSkeleton count={3} />
         ) : reservations.length === 0 ? (
           <div className="bg-white dark:bg-slate-800 rounded-3xl p-12 text-center border border-slate-200 dark:border-slate-700">
             <BedDouble className="w-12 h-12 text-slate-300 mx-auto mb-3" />
@@ -257,11 +278,15 @@ export default function MyReservationsPage() {
             {reservations.map((res) => {
               const confirmInfo = res.status === 'pending' ? getConfirmationInfo(res.check_in_date, res.estimated_arrival_time, res.created_at) : null;
               const extras = res.extras || [];
-              const extrasTotal = extras.reduce((sum, e) => sum + (e.subtotal || e.unit_price || 0), 0);
-              const roomTotal = Number(res.final_total) > 0 && Number(res.final_total) < 2000
-                ? Number(res.final_total) * 4000
-                : Number(res.final_total);
-              const grandTotal = roomTotal + extrasTotal;
+              const extrasTotal = res.extras_total !== undefined
+                ? Number(res.extras_total)
+                : extras.reduce((sum, e) => sum + (Number(e.subtotal || e.unit_price) || 0), 0);
+              const roomTotal = res.room_total_with_tax !== undefined
+                ? Number(res.room_total_with_tax)
+                : Number(res.final_total || 0);
+              const grandTotal = res.grand_total !== undefined
+                ? Number(res.grand_total)
+                : roomTotal + extrasTotal;
 
               return (
                 <div
@@ -306,7 +331,7 @@ export default function MyReservationsPage() {
                         </span>
                         <span className="flex items-center gap-1.5">
                           <BedDouble className="w-4 h-4 text-brand-600" />
-                          Habitación #{res.room_id}
+                          {res.room?.room_number ? `Habitación ${res.room.room_number}` : `Habitación #${res.room_id}`}
                         </span>
                         {res.estimated_arrival_time && (
                           <span className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-semibold bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-lg border border-slate-200 dark:border-slate-700" title="Hora de llegada definitiva registrada para esta reservación">
