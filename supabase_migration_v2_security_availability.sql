@@ -1,5 +1,15 @@
 -- ============================================================================
 -- HOTELWORK - MIGRACIÓN V2: DISPONIBILIDAD ESTRICTA, BLOQUEOS, MULTI-HOTEL Y RLS
+-- Verificado contra las tablas reales en Supabase:
+--   public.users (id, email, hashed_password, first_name, last_name, phone, document_id, role, is_active, created_at, updated_at)
+--   public.rooms (id, room_number, room_type, price_per_night, currency, capacity, description, amenities, status, floor, image_url, image_urls, is_active, created_at, updated_at)
+--   public.extra_services (id, name, description, price, currency, category, icon, is_active, created_at, updated_at)
+--   public.reservations (id, user_id, room_id, check_in_date, check_out_date, num_guests, status, base_total, tax_amount, discount_amount, final_total, special_requests, checked_in_at, checked_out_at, created_at, updated_at)
+--   public.reservation_extras (id, reservation_id, extra_service_id, quantity, unit_price, subtotal, notes, created_at)
+--   public.payments (id, reservation_id, amount, payment_method, payment_type, status, transaction_reference, notes, paid_at, created_at)
+--   public.notifications (id, user_id, title, message, type, is_read, created_at)
+--   public.checkout_records (id, reservation_id, staff_id, room_id, total_charged, damage_charges, room_condition_notes, created_at)
+--
 -- Ejecutar en: Supabase Dashboard > SQL Editor > Run
 -- Es idempotente: puede ejecutarse de forma segura sobre la base actual.
 -- ============================================================================
@@ -31,9 +41,12 @@ INSERT INTO public.hotels (id, slug, name, nit, email, phone, address)
 VALUES (1, 'hotelwork-principal', 'HotelWork', '900.123.456-7', 'contacto@hotelwork.com', '+57 300 000 0000', 'Colombia')
 ON CONFLICT (id) DO NOTHING;
 
-SELECT setval(pg_get_serial_sequence('public.hotels', 'id'), GREATEST(1, (SELECT COALESCE(MAX(id), 1) FROM public.hotels)));
+SELECT setval(
+    pg_get_serial_sequence('public.hotels', 'id'),
+    GREATEST(1, (SELECT COALESCE(MAX(id), 1) FROM public.hotels))
+);
 
--- Agregar hotel_id a todas las tablas operativas
+-- Agregar hotel_id a las tablas operativas existentes
 ALTER TABLE public.users ADD COLUMN IF NOT EXISTS hotel_id BIGINT NOT NULL DEFAULT 1 REFERENCES public.hotels(id);
 ALTER TABLE public.rooms ADD COLUMN IF NOT EXISTS hotel_id BIGINT NOT NULL DEFAULT 1 REFERENCES public.hotels(id);
 ALTER TABLE public.extra_services ADD COLUMN IF NOT EXISTS hotel_id BIGINT NOT NULL DEFAULT 1 REFERENCES public.hotels(id);
@@ -55,8 +68,21 @@ EXCEPTION WHEN OTHERS THEN
     RAISE NOTICE 'No se pudo ajustar rooms_room_number_key: %', SQLERRM;
 END $$;
 
+-- Permitir que el mismo correo pueda registrarse de forma aislada por establecimiento
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'users_email_key' AND conrelid = 'public.users'::regclass
+    ) THEN
+        ALTER TABLE public.users DROP CONSTRAINT users_email_key;
+    END IF;
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'No se pudo ajustar users_email_key: %', SQLERRM;
+END $$;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_rooms_hotel_number_unique ON public.rooms(hotel_id, room_number);
-CREATE INDEX IF NOT EXISTS idx_users_hotel_email ON public.users(hotel_id, email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_hotel_email_unique ON public.users(hotel_id, lower(email));
 CREATE INDEX IF NOT EXISTS idx_reservations_hotel_room_dates ON public.reservations(hotel_id, room_id, check_in_date, check_out_date);
 CREATE INDEX IF NOT EXISTS idx_payments_hotel_status ON public.payments(hotel_id, status);
 CREATE INDEX IF NOT EXISTS idx_notifications_hotel_user ON public.notifications(hotel_id, user_id);
@@ -66,7 +92,6 @@ CREATE INDEX IF NOT EXISTS idx_notifications_hotel_user ON public.notifications(
 -- ============================================================================
 DO $$
 BEGIN
-    -- Normalizar cualquier estado legacy inesperado antes de aplicar CHECK
     UPDATE public.rooms
     SET status = 'available'
     WHERE status IS NULL OR status NOT IN ('available', 'reserved', 'occupied', 'cleaning', 'maintenance');
@@ -99,7 +124,7 @@ CREATE TABLE IF NOT EXISTS public.room_blocks (
 CREATE INDEX IF NOT EXISTS idx_room_blocks_lookup
 ON public.room_blocks(hotel_id, room_id, is_active, start_date, end_date);
 
--- Columna counting_status en checkout_records para arqueo de caja
+-- Columna counting_status en public.checkout_records para arqueo de caja
 ALTER TABLE public.checkout_records
 ADD COLUMN IF NOT EXISTS counting_status VARCHAR(20) NOT NULL DEFAULT 'pending';
 
@@ -125,8 +150,10 @@ BEGIN
         WHERE conname = 'reservations_dates_chk' AND conrelid = 'public.reservations'::regclass
     ) THEN
         ALTER TABLE public.reservations
-        ADD CONSTRAINT reservations_dates_chk CHECK (check_out_date > check_in_date) NOT VALID;
+        ADD CONSTRAINT reservations_dates_chk CHECK (check_out_date > check_in_date);
     END IF;
+EXCEPTION WHEN OTHERS THEN
+    RAISE NOTICE 'reservations_dates_chk omitido por datos históricos: %', SQLERRM;
 END $$;
 
 CREATE OR REPLACE FUNCTION public.prevent_reservation_overlap()
@@ -139,7 +166,6 @@ DECLARE
     v_conflict_res RECORD;
     v_conflict_blk RECORD;
 BEGIN
-    -- Solo validar cuando la reserva ocupa fechas activas
     IF NEW.status NOT IN ('pending', 'confirmed', 'checked_in') THEN
         RETURN NEW;
     END IF;
@@ -159,6 +185,11 @@ BEGIN
 
     IF NOT FOUND OR v_room.is_active = false THEN
         RAISE EXCEPTION 'La habitación seleccionada no existe o está inactiva.'
+            USING ERRCODE = 'P0001';
+    END IF;
+
+    IF NEW.hotel_id IS DISTINCT FROM v_room.hotel_id THEN
+        RAISE EXCEPTION 'La habitación no pertenece al establecimiento activo.'
             USING ERRCODE = 'P0001';
     END IF;
 
@@ -213,7 +244,7 @@ ON public.reservations
 FOR EACH ROW
 EXECUTE FUNCTION public.prevent_reservation_overlap();
 
--- Restricción física EXCLUSION CONSTRAINT adicional (si no hay empalmes históricos)
+-- Restricción física EXCLUSION CONSTRAINT adicional
 DO $$
 BEGIN
     IF NOT EXISTS (
@@ -309,7 +340,6 @@ BEGIN
 END;
 $$;
 
--- Login seguro en servidor usando pgcrypto crypt() para no devolver hashed_password al navegador
 CREATE OR REPLACE FUNCTION public.verify_hotel_login(
     p_email TEXT,
     p_password TEXT,
@@ -358,22 +388,29 @@ BEGIN
 END;
 $$;
 
+-- Mantener compatibilidad con la lectura/escritura directa actual de las nuevas tablas
+ALTER TABLE public.hotels DISABLE ROW LEVEL SECURITY;
+ALTER TABLE public.room_blocks DISABLE ROW LEVEL SECURITY;
+
 GRANT ALL ON public.hotels, public.room_blocks TO anon, authenticated, service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.check_room_availability_v2(BIGINT, DATE, DATE, BIGINT, BIGINT) TO anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.verify_hotel_login(TEXT, TEXT, BIGINT) TO anon, authenticated, service_role;
+
+-- Recargar caché de esquema de PostgREST inmediatamente
+NOTIFY pgrst, 'reload schema';
 
 -- ============================================================================
 -- 5. POLÍTICAS RLS ESTRICTAS POR HOTEL, USUARIO Y ROL (PARA ACTIVAR CON SUPABASE AUTH)
 -- ============================================================================
 -- IMPORTANTE:
 -- La aplicación actual autentica contra public.users usando la anon key (sin JWT de Supabase Auth).
--- Si activas ENABLE ROW LEVEL SECURITY con políticas basadas en auth.uid() / JWT claims
--- sin haber migrado el login a Supabase Auth (o a un endpoint backend con service_role),
+-- Si activas ENABLE ROW LEVEL SECURITY con políticas basadas en auth.jwt() sin haber migrado
+-- las sesiones a Supabase Auth (o a un endpoint backend con service_role),
 -- las consultas directas con anon key devolverán vacío.
 --
--- Cuando migres las sesiones a Supabase Auth (con claims hotel_id y app_role en JWT),
--- ejecuta el bloque comentado abajo para aislar estrictamente cada hotel y rol en PostgreSQL:
+-- Cuando migres las sesiones a Supabase Auth (con claims hotel_id, app_role y app_user_id en JWT),
+-- ejecuta el bloque comentado abajo para aislar estrictamente las 10 tablas en PostgreSQL:
 /*
 CREATE OR REPLACE FUNCTION public.jwt_hotel_id() RETURNS BIGINT LANGUAGE sql STABLE AS $$
   SELECT COALESCE((auth.jwt() ->> 'hotel_id')::bigint, 1);
@@ -398,8 +435,14 @@ ALTER TABLE public.payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.checkout_records ENABLE ROW LEVEL SECURITY;
 
--- Catálogo público de habitaciones y extras del hotel activo
-CREATE POLICY rooms_select_hotel ON public.rooms FOR SELECT USING (hotel_id = public.jwt_hotel_id());
+CREATE POLICY hotels_select_own ON public.hotels FOR SELECT
+  USING (id = public.jwt_hotel_id());
+CREATE POLICY hotels_admin_update ON public.hotels FOR UPDATE
+  USING (id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin')
+  WITH CHECK (id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
+
+CREATE POLICY rooms_select_hotel ON public.rooms FOR SELECT
+  USING (hotel_id = public.jwt_hotel_id());
 CREATE POLICY rooms_admin_write ON public.rooms FOR ALL
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin')
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
@@ -407,19 +450,24 @@ CREATE POLICY rooms_staff_status ON public.rooms FOR UPDATE
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'))
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'));
 
-CREATE POLICY blocks_select_hotel ON public.room_blocks FOR SELECT USING (hotel_id = public.jwt_hotel_id());
+CREATE POLICY extras_select_hotel ON public.extra_services FOR SELECT
+  USING (hotel_id = public.jwt_hotel_id());
+CREATE POLICY extras_admin_write ON public.extra_services FOR ALL
+  USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin')
+  WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
+
+CREATE POLICY blocks_select_hotel ON public.room_blocks FOR SELECT
+  USING (hotel_id = public.jwt_hotel_id());
 CREATE POLICY blocks_staff_admin_write ON public.room_blocks FOR ALL
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'))
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'));
 
--- Usuarios: solo el propio usuario o admin del mismo hotel
 CREATE POLICY users_self_or_admin_select ON public.users FOR SELECT
   USING (hotel_id = public.jwt_hotel_id() AND (id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('admin', 'staff')));
 CREATE POLICY users_admin_manage ON public.users FOR ALL
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin')
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
 
--- Reservas: huésped ve/crea solo las suyas en su hotel; staff/admin gestionan las de su hotel
 CREATE POLICY reservations_tenant_select ON public.reservations FOR SELECT
   USING (hotel_id = public.jwt_hotel_id() AND (user_id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('staff', 'admin')));
 CREATE POLICY reservations_guest_insert ON public.reservations FOR INSERT
@@ -428,7 +476,24 @@ CREATE POLICY reservations_owner_or_staff_update ON public.reservations FOR UPDA
   USING (hotel_id = public.jwt_hotel_id() AND (user_id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('staff', 'admin')))
   WITH CHECK (hotel_id = public.jwt_hotel_id());
 
--- Pagos y arqueo: solo staff y admin del hotel pueden registrar/ver cobros; solo admin modifica conteo
+CREATE POLICY res_extras_tenant_select ON public.reservation_extras FOR SELECT
+  USING (EXISTS (
+    SELECT 1 FROM public.reservations r
+    WHERE r.id = reservation_id AND r.hotel_id = public.jwt_hotel_id()
+      AND (r.user_id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('staff', 'admin'))
+  ));
+CREATE POLICY res_extras_tenant_write ON public.reservation_extras FOR ALL
+  USING (EXISTS (
+    SELECT 1 FROM public.reservations r
+    WHERE r.id = reservation_id AND r.hotel_id = public.jwt_hotel_id()
+      AND (r.user_id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('staff', 'admin'))
+  ))
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM public.reservations r
+    WHERE r.id = reservation_id AND r.hotel_id = public.jwt_hotel_id()
+      AND (r.user_id = public.jwt_app_user_id() OR public.jwt_app_role() IN ('staff', 'admin'))
+  ));
+
 CREATE POLICY payments_tenant_select ON public.payments FOR SELECT
   USING (hotel_id = public.jwt_hotel_id() AND (
     public.jwt_app_role() IN ('staff', 'admin')
@@ -442,11 +507,12 @@ CREATE POLICY checkouts_staff_admin_select ON public.checkout_records FOR SELECT
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'));
 CREATE POLICY checkouts_staff_insert ON public.checkout_records FOR INSERT
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() IN ('staff', 'admin'));
-CREATE POLICY checkouts_admin_update_delete ON public.checkout_records FOR UPDATE
+CREATE POLICY checkouts_admin_update ON public.checkout_records FOR UPDATE
   USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin')
   WITH CHECK (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
+CREATE POLICY checkouts_admin_delete ON public.checkout_records FOR DELETE
+  USING (hotel_id = public.jwt_hotel_id() AND public.jwt_app_role() = 'admin');
 
--- Notificaciones: estrictamente por usuario y hotel
 CREATE POLICY notifications_owner_only ON public.notifications FOR ALL
   USING (hotel_id = public.jwt_hotel_id() AND user_id = public.jwt_app_user_id())
   WITH CHECK (hotel_id = public.jwt_hotel_id());
